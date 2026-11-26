@@ -29,8 +29,13 @@
   "List of major modes where `global-hide-mode-line-mode' won't affect.")
 
 (defvar-local hide-mode-line--old-format nil
-  "Storage for the old `mode-line-format', so it can be restored when
-`hide-mode-line-mode' is disabled.")
+  "The buffer's `mode-line-format' before `hide-mode-line-mode' was enabled.
+Is nil if nothing is saved, the symbol `default' if the buffer had no
+buffer-local value, or a list whose car is the old buffer-local value.")
+
+(defvar hide-mode-line--old-default-format nil
+  "The default `mode-line-format' before `global-hide-mode-line-mode'.
+Is nil if nothing is saved, otherwise a list whose car is the old value.")
 
 ;;;###autoload
 (define-minor-mode hide-mode-line-mode
@@ -41,26 +46,35 @@
       (progn
         (add-hook 'after-change-major-mode-hook #'hide-mode-line-mode nil t)
         (unless hide-mode-line--old-format
-          (setq hide-mode-line--old-format mode-line-format))
+          (setq hide-mode-line--old-format
+                (if (local-variable-p 'mode-line-format)
+                    (list mode-line-format)
+                  'default)))
         (setq mode-line-format hide-mode-line-format))
     (remove-hook 'after-change-major-mode-hook #'hide-mode-line-mode t)
-    (setq mode-line-format hide-mode-line--old-format
-          hide-mode-line--old-format nil))
+    (if (consp hide-mode-line--old-format)
+        (setq mode-line-format (car hide-mode-line--old-format))
+      (kill-local-variable 'mode-line-format))
+    (kill-local-variable 'hide-mode-line--old-format))
   (when (called-interactively-p 'any)
     (redraw-display)))
 
-;; Ensure major-mode or theme changes don't overwrite these variables
-(put 'hide-mode-line--old-format 'permanent-local t)
+;; Changing major modes kills the local `mode-line-format' (and with it, the
+;; state saved above), so this hook must survive to hide the new one.
 (put 'hide-mode-line-mode 'permanent-local-hook t)
 
 ;;;###autoload
 (define-globalized-minor-mode global-hide-mode-line-mode
   hide-mode-line-mode turn-on-hide-mode-line-mode
   (if global-hide-mode-line-mode
-      (setq-default hide-mode-line--old-format (default-value 'mode-line-format)
-                    mode-line-format nil)
-    (setq-default mode-line-format (default-value 'hide-mode-line--old-format)
-                  hide-mode-line--old-format nil))
+      (progn
+        (unless hide-mode-line--old-default-format
+          (setq hide-mode-line--old-default-format
+                (list (default-value 'mode-line-format))))
+        (setq-default mode-line-format nil))
+    (when hide-mode-line--old-default-format
+      (setq-default mode-line-format (car hide-mode-line--old-default-format))
+      (setq hide-mode-line--old-default-format nil)))
   (redraw-display))
 
 ;;;###autoload
